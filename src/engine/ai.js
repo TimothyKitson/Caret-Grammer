@@ -12,10 +12,12 @@
 // script would be attributed to the page's own origin.
 
 import {
-  SYSTEM_PROMPT, SENTENCE_NOTE, SCHEMA, userPrompt, parseCorrections, leaveAloneNote, MAX_LEAVE_ALONE,
+  SYSTEM_PROMPT, QUICK_SYSTEM_PROMPT, SENTENCE_NOTE, SCHEMA, userPrompt, parseCorrections,
+  leaveAloneNote, MAX_LEAVE_ALONE,
   LEARN_PROMPT, LEARN_SCHEMA, learnUserPrompt, parseNotes, cleanNotes, cleanChanges, styleNote,
 } from '../shared/proofread.js';
 import { CARET_ENDPOINT } from '../shared/apikey.js';
+import { runEdge } from './edge-ai.js';
 
 const ANTHROPIC_ENDPOINT = 'https://api.anthropic.com/v1/messages';
 const OPENAI_ENDPOINT = 'https://api.openai.com/v1/chat/completions';
@@ -488,6 +490,17 @@ async function callCaret(text, {
   };
 }
 
+/**
+ * Caret's on-device check, using Edge's built-in model. No network, no key.
+ * The `system` prompt and schema are built by the caller, exactly as for every
+ * other provider, so the model is given the same instructions. `lm` lets a
+ * test pass a stand-in for Edge's LanguageModel.
+ */
+async function callEdge(text, { system, schema = SCHEMA, lm, signal }) {
+  const out = await runEdge(text, { system, schema, lm, signal });
+  return { json: out, usage: {}, model: 'edge' };
+}
+
 /** Ask Google. Returns the raw JSON string the model produced. */
 async function callGemini(text, {
   apiKey, model, system, user, schema = SCHEMA, fetchImpl, signal,
@@ -556,10 +569,13 @@ export async function checkWithAi(text, {
   sentences = false,
   // What has been learned about how this person writes: see learnStyle().
   notes = '',
+  // Edge's on-device model, for provider 'edge' (and tests pass a fake).
+  lm,
   fetchImpl = fetch,
   signal,
 } = {}) {
-  if (!apiKey) throw Object.assign(new Error('No API key set.'), { code: 'no-key' });
+  // The on-device model needs no key; every other provider does.
+  if (!apiKey && provider !== 'edge') throw Object.assign(new Error('No API key set.'), { code: 'no-key' });
   if (!provider) {
     throw Object.assign(
       new Error('That key does not look like a Caret, Google, OpenAI or Anthropic key.'),
@@ -576,7 +592,7 @@ export async function checkWithAi(text, {
     .slice(0, MAX_LEAVE_ALONE);
   const style = cleanNotes(maskSecrets(String(notes || '')));
   const call = {
-    caret: callCaret, openai: callOpenAi, gemini: callGemini, anthropic: callAnthropic,
+    caret: callCaret, openai: callOpenAi, gemini: callGemini, anthropic: callAnthropic, edge: callEdge,
   }[provider];
   const result = await call(body, {
     apiKey,
@@ -587,6 +603,7 @@ export async function checkWithAi(text, {
     leaveAlone,
     sentences,
     notes: style,
+    lm,
     fetchImpl,
     signal,
   });
@@ -722,15 +739,31 @@ export function leaveAloneFor(sentence, leaveAlone = []) {
 export async function checkQuick(sentence, {
   apiKey,
   leaveAlone = [],
+  // 'edge' runs the sentence on the device; anything else uses Caret's server.
+  provider = 'caret',
+  lm,
   fetchImpl = fetch,
   signal,
 } = {}) {
-  if (!apiKey) throw Object.assign(new Error('No Caret key.'), { code: 'no-key' });
+  if (provider !== 'edge' && !apiKey) throw Object.assign(new Error('No Caret key.'), { code: 'no-key' });
   const text = String(sentence || '');
   if (!text.trim()) return { issues: [] };
   if (text.length > QUICK_MAX_SENTENCE) {
     throw Object.assign(new Error('That is too long to be one sentence.'), { code: 'too-long' });
   }
+
+  // On the device: same small-model instructions, no network.
+  if (provider === 'edge') {
+    const here = leaveAloneFor(text, leaveAlone);
+    const out = await runEdge(maskSecrets(text), {
+      system: QUICK_SYSTEM_PROMPT + leaveAloneNote(here),
+      lm,
+      signal,
+    });
+    const corrections = parseCorrections(out);
+    return { issues: corrections ? toIssues(text, corrections) : [], model: 'edge', left: undefined };
+  }
+
   const result = await callCaret(maskSecrets(text), {
     apiKey,
     mode: 'quick',
