@@ -15,6 +15,7 @@ import {
   checkWithAi, checkQuick, learnStyle, looksSensitive, DEFAULT_MODEL, QUICK_MAX_SENTENCE,
 } from '../engine/ai.js';
 import { MAX_LEARN_CHANGES } from '../shared/proofread.js';
+import { edgeAvailability, prepareEdge, resetEdge } from '../engine/edge-ai.js';
 import { BUILT_IN_KEY, CARET_ENDPOINT, providerFor } from '../shared/apikey.js';
 
 const DATA = {
@@ -254,12 +255,49 @@ function quickCheck(sentence) {
   return run;
 }
 
+/**
+ * One sentence on the device. Returns a result, or null to say "the device
+ * could not; use the server". No cap is spent: on-device is free.
+ */
+async function runQuickOnDevice(text, settings) {
+  const since = Date.now() - QUICK_MIN_GAP_MS;
+  const last = quickRecent[quickRecent.length - 1] || 0;
+  if (last > since) await new Promise((r) => setTimeout(r, last - since));
+  quickRecent = quickRecent.filter((t) => Date.now() - t < 60000);
+  quickRecent.push(Date.now());
+  try {
+    const result = await checkQuick(text, { provider: 'edge', leaveAlone: leaveAloneList(settings) });
+    if (quickCache.size >= QUICK_CACHE_MAX) quickCache.delete(quickCache.keys().next().value);
+    quickCache.set(text, result.issues);
+    bumpStats({ quickCalls: 1 });
+    if (settings.lastQuickError) await patchSettings({ lastQuickError: '' });
+    return { issues: result.issues, onDevice: true };
+  } catch (error) {
+    if (edgeFellBack(error)) {
+      edgeState = { ...edgeState, status: 'unknown', at: 0 };
+      return null;
+    }
+    await patchSettings({
+      lastQuickError: `${new Date().toISOString().slice(0, 16).replace('T', ' ')} — ${error.message}`,
+    });
+    return { error: error.message };
+  }
+}
+
 async function runQuickCheck(sentence) {
   const settings = await getSettings();
   if (!settings.enabled || !settings.quickAiEnabled) return { skipped: true };
   const text = typeof sentence === 'string' ? sentence : '';
   if (!text.trim() || text.length > QUICK_MAX_SENTENCE) return { skipped: true };
   if (quickCache.has(text)) return { issues: quickCache.get(text), cached: true };
+
+  // On the device when the machine has it: no key, no quick cap. On fallback,
+  // carry on to the server path below.
+  if (await edgeReady(settings)) {
+    const result = await runQuickOnDevice(text, settings);
+    if (result) return result;
+  }
+
   const key = caretKey(settings);
   if (!key) return { error: 'This copy has no Caret key, so the quick check cannot run.' };
   if (quickLeft(settings) <= 0) return { capped: true };
@@ -398,6 +436,53 @@ const notesFor = (settings) => (settings.aiLearn ? settings.aiNotes || '' : '');
 // question.
 const aiCacheKey = (text, settings) => `${settings.aiSentences ? 's' : 'w'}\u0000${notesFor(settings)}\u0000${text}`;
 
+// ---------------------------------------------------------- on-device model
+//
+// Edge builds a small model into the browser, reached through a global
+// LanguageModel in the service worker. When this machine has it and the writer
+// has left it on, Caret proofreads on the device: free, private, and with no
+// daily cap, and the text never leaves the computer. It stands in only for
+// Caret's free server (never for a paid key the writer chose), and any trouble
+// falls straight back to the server. Nothing here spends the daily budget.
+
+let edgeState = { status: 'unknown', at: 0, progress: 0, preparing: false };
+const EDGE_TTL = 5 * 60 * 1000;
+
+/** The on-device model's state, cached for a few minutes. */
+async function edgeStatus(force = false) {
+  if (!force && edgeState.status !== 'unknown' && Date.now() - edgeState.at < EDGE_TTL) {
+    return edgeState.status;
+  }
+  let status;
+  try {
+    status = await edgeAvailability();
+  } catch (_) {
+    status = 'absent';
+  }
+  edgeState = { ...edgeState, status, at: Date.now() };
+  return status;
+}
+
+/** The on-device model is switched on and ready to use right now. */
+async function edgeReady(settings) {
+  return !!settings.edgeAiEnabled && (await edgeStatus()) === 'available';
+}
+
+/**
+ * Should the FULL check run on the device? Only in place of the free Caret
+ * option - a paid key the writer picked wins. (The quick check is always the
+ * free lane, so it uses edgeReady directly.)
+ */
+async function useEdge(settings) {
+  if (!(await edgeReady(settings))) return false;
+  const chosen = settings.aiProvider || aiCredentials(settings).provider;
+  return !chosen || chosen === 'caret';
+}
+
+/** True when a code means "the device could not do it; use the server instead". */
+const edgeFellBack = (error) => error
+  && (error.code === 'absent' || error.code === 'not-ready' || error.code === 'edge-failed');
+
 async function aiIssuesFor(text, settings) {
   const cacheKey = aiCacheKey(text, settings);
   if (aiCache.has(cacheKey)) return { issues: aiCache.get(cacheKey), ran: true, cached: true };
@@ -406,6 +491,42 @@ async function aiIssuesFor(text, settings) {
   if (now - aiLastCall < AI_MIN_GAP_MS || aiRecent.length >= AI_MAX_PER_MINUTE) {
     return { issues: [], ran: false, busy: true };
   }
+
+  // On-device first when this machine has the model: free, private, no cap,
+  // and nothing spent. Only a "the device cannot do it" result falls back to
+  // the server; a real on-device answer (even an empty one) is the result.
+  if (await useEdge(settings)) {
+    aiLastCall = now;
+    aiRecent.push(now);
+    try {
+      const result = await checkWithAi(text, {
+        provider: 'edge',
+        effort: settings.aiEffort,
+        leaveAlone: leaveAloneList(settings),
+        sentences: !!settings.aiSentences,
+        notes: notesFor(settings),
+        signal: globalThis.AbortSignal.timeout(AI_TIMEOUT_MS),
+      });
+      result.issues = asFull(result.issues);
+      if (aiCache.size >= AI_CACHE_MAX) aiCache.clear();
+      if (!result.unparsed) aiCache.set(cacheKey, result.issues);
+      bumpStats({ aiCalls: 1 });
+      if (settingsCache && settingsCache.lastAiError) await patchSettings({ lastAiError: '' });
+      return { issues: result.issues, ran: true, onDevice: true };
+    } catch (error) {
+      if (!edgeFellBack(error)) {
+        bumpStats({ aiErrors: 1 });
+        const message = error.name === 'TimeoutError' || error.name === 'AbortError'
+          ? 'The on-device AI took too long. Try again in a moment.'
+          : error.message;
+        return { issues: [], ran: false, error: message };
+      }
+      // The device was not ready after all; forget the cached "available" and
+      // carry on to the server below.
+      edgeState = { ...edgeState, status: 'unknown', at: 0 };
+    }
+  }
+
   if (budgetLeft(settings) <= 0) {
     const ceiling = dailyCeiling(aiCredentials(settings).provider);
     const limit = ceiling > 0
@@ -860,6 +981,9 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     switch (message && message.type) {
       case 'get-state': {
         const settings = await getSettings();
+        // The on-device model can run a check with no key, so the AI counts as
+        // usable when it is ready even if nothing is pasted.
+        const edgeOk = await edgeReady(settings);
         respond({
           settings: {
             enabled: settings.enabled,
@@ -870,12 +994,13 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
             underlineStyle: settings.underlineStyle,
             autocorrect: settings.autocorrect,
             customWords: settings.customWords,
-            aiEnabled: !!(settings.aiEnabled && aiCredentials(settings).key),
+            aiEnabled: !!(settings.aiEnabled && (aiCredentials(settings).key
+              || (edgeOk && !(settings.aiProvider && settings.aiProvider !== 'caret')))),
             aiTrigger: settings.aiTrigger,
             aiIntervalMinutes: settings.aiIntervalMinutes,
-            // Only true when it can actually run: switched on and a Caret key
-            // to run it with.
-            quickAiEnabled: !!(settings.quickAiEnabled && caretKey(settings)),
+            // Runs when switched on and there is a Caret key, or the on-device
+            // model is ready (which needs no key).
+            quickAiEnabled: !!(settings.quickAiEnabled && (caretKey(settings) || edgeOk)),
             // Whether to tell the background which suggestions were taken.
             aiLearn: learningOn(settings),
           },
@@ -1022,6 +1147,8 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
         if (patch.autocorrect) next.autocorrect = { ...current.autocorrect, ...patch.autocorrect };
         const saved = await saveSettings(next);
         aiCache.clear();
+        // Turned the on-device model off: unload it and forget its state.
+        if (patch.edgeAiEnabled === false) { resetEdge(); edgeState = { status: 'unknown', at: 0, progress: 0, preparing: false }; }
         await broadcast({ type: 'settings-changed' });
         respond({ settings: saved });
         return;
@@ -1047,6 +1174,31 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
       }
       case 'quick-check': {
         respond(await quickCheck(message.sentence));
+        return;
+      }
+      case 'edge-state': {
+        // What the on-device model can do, for the settings page and popup.
+        const status = await edgeStatus(!!message.force);
+        respond({
+          status,
+          progress: edgeState.progress,
+          preparing: edgeState.preparing,
+          enabled: (await getSettings()).edgeAiEnabled !== false,
+        });
+        return;
+      }
+      case 'prepare-edge': {
+        // Start the one-time model download, on purpose, from settings.
+        if (edgeState.preparing) { respond({ status: 'downloading', progress: edgeState.progress }); return; }
+        edgeState = { ...edgeState, preparing: true, progress: 0 };
+        try {
+          const status = await prepareEdge({ onProgress: (f) => { edgeState = { ...edgeState, progress: Math.max(0, Math.min(1, f)) }; } });
+          edgeState = { status, at: Date.now(), progress: status === 'available' ? 1 : edgeState.progress, preparing: false };
+          respond({ status, progress: edgeState.progress });
+        } catch (error) {
+          edgeState = { ...edgeState, preparing: false, status: (error && error.code) || 'unavailable', at: Date.now() };
+          respond({ status: edgeState.status, error: error && error.message });
+        }
         return;
       }
       case 'learn-event':

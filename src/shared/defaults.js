@@ -94,6 +94,12 @@ export const DEFAULT_SETTINGS = {
   // The full check also points out problems with whole sentences - run-ons,
   // fragments, missing words - and highlights the stretch, not one word.
   aiSentences: false,
+  // Use Edge's built-in on-device model when this computer has it: free,
+  // private and uncapped, with the text never leaving the device. When it
+  // is missing or not ready, Caret falls back to its server. On by default,
+  // but it only does anything on a machine that supports it and once the
+  // one-time model download has been done from settings.
+  edgeAiEnabled: true,
   // Learn how this person writes from what they accept and ignore (see
   // LEARN_DELAY_MS), and send what was learned with every full check.
   aiLearn: true,
@@ -195,6 +201,7 @@ export function mergeSettings(stored) {
   merged.quickAiDailyLimit = clampQuickLimit(merged.quickAiDailyLimit);
   merged.quickAiEnabled = merged.quickAiEnabled === true;
   merged.aiSentences = merged.aiSentences === true;
+  merged.edgeAiEnabled = merged.edgeAiEnabled !== false;
   merged.aiLearn = merged.aiLearn !== false;
   merged.aiNotes = typeof merged.aiNotes === 'string' ? merged.aiNotes.slice(0, 1000) : '';
   merged.aiNotesAt = Number(merged.aiNotesAt) || 0;
