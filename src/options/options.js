@@ -11,6 +11,7 @@ const ask = (message) => new Promise((resolve) => chrome.runtime.sendMessage(mes
 
 let settings = { ...DEFAULT_SETTINGS };
 let aiLeftToday = 0;
+let edgeInfo = { status: 'unknown', progress: 0, preparing: false };
 let aiInfo = { provider: null, baked: false, hasKey: false };
 // The quick check's side of the same answer. null means the extension did not
 // say, and then the "left today" line is simply not shown.
@@ -57,6 +58,8 @@ async function readAiStatus() {
   if (fresh.ai) aiInfo = fresh.ai;
   quickLeftToday = typeof fresh.quickLeftToday === 'number' ? fresh.quickLeftToday : null;
   if (fresh.quick) quickInfo = fresh.quick;
+  const edge = await ask({ type: 'edge-state' });
+  if (edge && edge.status) edgeInfo = edge;
 }
 
 /**
@@ -401,10 +404,14 @@ function paint() {
   const on = !!settings.aiEnabled;
   $('ai-body').classList.toggle('dim', !on);
   for (const field of $('ai-body').querySelectorAll('input, select, button')) {
+    // The on-device controls stay usable even when the full AI switch is off:
+    // the quick check can still run on the device.
+    if (field.closest('[data-keep-enabled]')) continue;
     field.disabled = !on;
   }
   const picked = settings.aiProvider || aiInfo.provider || '';
   paintNotes();
+  paintEdge();
 
   // Nothing to paste when this copy already carries a Caret key.
   $('ai-key-row').hidden = picked === 'caret' && aiInfo.baked;
@@ -495,6 +502,36 @@ function paint() {
 }
 
 /** "What Caret has learned": the notes as the AI wrote them, and when. */
+/** The on-device AI row: its switch, what it says, and the download button. */
+function paintEdge() {
+  const enabled = settings.edgeAiEnabled !== false;
+  $('edgeAiEnabled').checked = enabled;
+  const status = edgeInfo.status || 'unknown';
+
+  const NOTE = {
+    available: 'Ready. Your checks run on this computer — free, private, and with no daily limit.',
+    downloadable: 'Your computer can run it. Download the model once to switch it on.',
+    downloading: 'Downloading the model…',
+    unavailable: "This computer can't run it, so Caret uses its server instead.",
+    absent: 'Only Microsoft Edge can do this. On other browsers Caret uses its server.',
+    unknown: 'If your computer can run it, Caret checks right on your device: free, private, and with no daily limit.',
+  };
+  $('edge-note').textContent = enabled ? (NOTE[status] || NOTE.unknown)
+    : 'Off — Caret uses its server for AI checks.';
+
+  // The download row shows only when the model can be, or is being, fetched.
+  const canGet = enabled && (status === 'downloadable' || status === 'downloading' || edgeInfo.preparing);
+  $('edge-download-row').hidden = !canGet;
+  const busy = !!edgeInfo.preparing || status === 'downloading';
+  $('edge-download').disabled = busy;
+  $('edge-download').textContent = busy ? 'Downloading…' : 'Download the model';
+  const pct = Math.round((edgeInfo.progress || 0) * 100);
+  const prog = $('edge-progress');
+  prog.textContent = busy
+    ? `Downloading the model… ${pct}% (this happens once)`
+    : 'Your computer supports it. Download the model once to switch it on.';
+}
+
 function paintNotes() {
   const notes = String(settings.aiNotes || '')
     .split('\n')
@@ -539,6 +576,26 @@ $('showBadge').addEventListener('change', (e) => save({ showBadge: e.target.chec
 $('aiEnabled').addEventListener('change', (e) => save({ aiEnabled: e.target.checked }));
 $('aiSentences').addEventListener('change', (e) => save({ aiSentences: e.target.checked }));
 $('aiLearn').addEventListener('change', (e) => save({ aiLearn: e.target.checked }));
+$('edgeAiEnabled').addEventListener('change', async (e) => {
+  await save({ edgeAiEnabled: e.target.checked });
+  await readAiStatus();
+  paint();
+});
+$('edge-download').addEventListener('click', async () => {
+  edgeInfo = { ...edgeInfo, preparing: true, progress: 0 };
+  paintEdge();
+  // Poll for progress while the download runs.
+  const poll = setInterval(async () => {
+    const st = await ask({ type: 'edge-state' });
+    if (st) { edgeInfo = st; paintEdge(); }
+  }, 1500);
+  const done = await ask({ type: 'prepare-edge' });
+  clearInterval(poll);
+  if (done) edgeInfo = { ...edgeInfo, status: done.status, progress: done.status === 'available' ? 1 : edgeInfo.progress, preparing: false };
+  await readAiStatus();
+  paint();
+  if (done && done.error) toast(done.error);
+});
 $('forget-notes').addEventListener('click', async () => {
   const response = await ask({ type: 'forget-notes' });
   if (response && response.settings) settings = response.settings;

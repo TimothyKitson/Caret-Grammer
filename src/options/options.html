@@ -202,6 +202,20 @@
           <input type="text" id="aiDailyLimit" inputmode="numeric" size="4" class="num" aria-labelledby="limit-label">
         </div>
 
+        <label class="row" id="edge-row" data-keep-enabled data-search="on device edge built in local free private no cap limit offline aion download model computer">
+          <span class="text">
+            <b>Use this computer's own AI <span class="tag free">free</span></b>
+            <i id="edge-note">If your computer can run it, Caret checks right on your device: free, private, no daily limit, and nothing is sent anywhere.</i>
+          </span>
+          <input type="checkbox" id="edgeAiEnabled" class="sw">
+          <span class="track" aria-hidden="true"></span>
+        </label>
+
+        <div class="row" id="edge-download-row" data-keep-enabled hidden>
+          <span class="text"><i id="edge-progress">Your computer supports it. Download the model once to switch it on.</i></span>
+          <button type="button" id="edge-download" data-keep-enabled class="primary">Download the model</button>
+        </div>
+
         <label class="row" data-search="check sentences run-on fragment comma splice missing word structure format highlight stretch">
           <span class="text">
             <b>Check sentences too</b>
