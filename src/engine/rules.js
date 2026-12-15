@@ -827,6 +827,59 @@ const RULES = [
     exclude: (m, doc) => !isTheSubject(doc, m.index, m[1], m[2]),
   },
   {
+    id: 'third-person-s',
+    category: 'grammar',
+    short: 'Agreement',
+    // "he need" -> "he needs". Only the plain forms of common verbs, so a noun
+    // ("it work was praised" is not real English anyway) or a past tense that
+    // looks like its base (read, put, set, cut, hit, cost, let) stays clear.
+    re: /\b(he|she|it)\s+(need|walk|want|like|know|think|feel|make|take|see|run|play|work|live|love|help|call|talk|look|seem|keep|give|find|tell|ask|start|stop|move|open|close|speak|eat|sit|stand|sleep|drink|come|get|win|lose|bring|wear|hope|send|spend|mean|pay|stay|enjoy|remember|understand|believe|remain|explain|remind|appear|continue|follow|learn|turn|show|grow|throw|go|do)\b/gi,
+    group: 2,
+    message: 'With “$1”, the verb needs an “s”.',
+    suggest: (m) => {
+      const v = m[2].toLowerCase();
+      const odd = { go: 'goes', do: 'does' };
+      return [odd[v] || `${v}s`];
+    },
+    exclude: (m, doc) => !isTheSubject(doc, m.index, m[1], m[2]),
+  },
+  {
+    id: 'borrow-lend',
+    category: 'grammar',
+    short: 'Confused words',
+    // "borrow me a pen" - to give someone something is to lend it.
+    re: /\b(borrow)\s+(?:me|him|her|us|them)\b/gi,
+    group: 1,
+    message: 'To give someone something to use, the word is “lend”.',
+    suggest: () => ['lend'],
+  },
+  {
+    id: 'him-and-i',
+    category: 'grammar',
+    short: 'Pronouns',
+    // "Him and I are close" -> "He and I". Subject position only.
+    re: /\b(him|her|them)\s+and\s+I\b/gi,
+    group: 0,
+    message: 'As the subject, it is “$$FIX$$”.',
+    suggest: (m) => {
+      const map = { him: 'He', her: 'She', them: 'They' };
+      return [`${map[m[1].toLowerCase()]} and I`];
+    },
+    rawCase: true,
+    exclude: (m, doc) => !atClauseStart(doc, m.index, { comma: true }),
+  },
+  {
+    id: 'past-passed-verb',
+    category: 'grammar',
+    short: 'Confused words',
+    // "she past the exam" -> "passed". A pronoun subject, then "past", then an
+    // object or particle - so "the past year" and "walked past" are left alone.
+    re: /\b(?:I|you|we|they|he|she|it)\s+(past)\s+(?=the\b|a\b|an\b|his\b|her\b|their\b|my\b|your\b|our\b|its\b|them\b|him\b|us\b|me\b|it\b|away\b|by\b|out\b)/gi,
+    group: 1,
+    message: 'As a verb, it is spelled “passed”.',
+    suggest: () => ['passed'],
+  },
+  {
     id: 'they-is',
     category: 'grammar',
     short: 'Agreement',
@@ -959,7 +1012,7 @@ const RULES = [
     id: 'less-fewer',
     category: 'grammar',
     short: 'Word choice',
-    re: /\b(less)\s+(?:people|students|children|kids|items|books|cars|things|dollars|hours|days|options|choices|teachers|parents|families)\b/gi,
+    re: /\b(less)\s+(?:people|persons|students|children|kids|items|books|cars|things|dollars|hours|days|options|choices|teachers|parents|families|friends|dogs|cats|boxes|bottles|chairs|tables|points|votes|seats|games|goals|jobs|emails|messages|users|customers|employees|reasons|mistakes|errors|bugs|features|steps|words|pages|miles|apples|oranges|calories|questions|answers|problems|ideas|places)\b/gi,
     group: 1,
     message: 'Use “fewer” for things you can count.',
     suggest: () => ['fewer'],
@@ -986,10 +1039,13 @@ const RULES = [
     id: 'between-you-and-i',
     category: 'grammar',
     short: 'Pronoun',
-    re: /\b(?:between|for|with|to|from|of)\s+(?:you|him|her|them|us|Tim|Mary)\s+and\s+(I)\b/g,
+    // After a preposition, "I" should be "me" - but not when "I" is really the
+    // subject of a following verb ("both of them and I agree").
+    re: /\b(?:between|for|with|to|from|of)\s+(?:you|him|her|them|us|Tim|Mary)\s+and\s+(I)\b(?!\s+(?:agree|think|thought|went|go|goes|going|will|would|can|could|should|shall|may|might|must|have|has|had|are|were|was|am|do|does|did|believe|feel|felt|know|knew|want|wanted|need|needed|saw|see|said|say|like|liked|live|work|worked|play|played))/gi,
     group: 1,
     message: 'After a preposition, use “me”.',
     suggest: () => ['me'],
+    rawCase: true,
   },
   {
     id: 'can-be-able',
@@ -1408,6 +1464,8 @@ const FUNCTION_RULES = [
         const ch = doc.text[start];
         if (!/[a-z]/.test(ch)) continue;
         if (inSkipRange(doc.skipRanges, start, start + 1)) continue;
+        // "i.e." and "e.g." start lower case on purpose.
+        if (/^(?:i\.e\.|e\.g\.)/i.test(doc.text.slice(start, start + 4))) continue;
         const word = /^[a-z']+/.exec(doc.text.slice(start, sentence.end));
         if (!word) continue;
         issues.push({

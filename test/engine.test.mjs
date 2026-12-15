@@ -527,3 +527,56 @@ test('a word added from the start of a sentence keeps its capital, but only as a
     dict.setUserWords([]);
   }
 });
+
+// ---------------------------------------------- 2.0 detection improvements
+
+test('third-person agreement: he/she/it + plain verb takes an s', () => {
+  assert.equal(findAt('He need to leave now.', 'need').replacements[0], 'needs');
+  assert.equal(findAt('She walk to school every day.', 'walk').replacements[0], 'walks');
+  assert.equal(findAt('It work perfectly for us.', 'work').replacements[0], 'works');
+  assert.equal(findAt('He go there often.', 'go').replacements[0], 'goes');
+});
+
+test('third-person agreement leaves correct and non-subject uses alone', () => {
+  for (const s of [
+    'He needs to leave now.', 'She walks to school.', 'He can run fast.',
+    'She will play later.', 'Let it go already.', 'I watched him run.',
+    'Does he need a ride?', 'I suggest he keep quiet.', 'He and I get along.',
+  ]) {
+    assert.ok(!idsFor(s).includes('third-person-s'), s);
+  }
+});
+
+test('less + countable noun suggests fewer; uncountable is left alone', () => {
+  assert.equal(findAt('She has less friends than before.', 'less').replacements[0], 'fewer');
+  assert.ok(!idsFor('I need less sugar in my coffee.').includes('less-fewer'));
+  assert.ok(!idsFor('We have less time than we thought.').includes('less-fewer'));
+});
+
+test('borrow/lend: "borrow me" is lend, "borrow from" is fine', () => {
+  assert.equal(findAt('Can you borrow me a pen?', 'borrow').replacements[0], 'lend');
+  assert.ok(!idsFor('He borrowed money from the bank.').includes('borrow-lend'));
+  assert.ok(!idsFor('May I borrow your pen?').includes('borrow-lend'));
+});
+
+test('past vs passed as a verb, with "the past" and "walked past" left alone', () => {
+  assert.equal(findAt('She past the exam easily.', 'past').replacements[0], 'passed');
+  assert.ok(!idsFor('In the past, things were simpler.').includes('past-passed-verb'));
+  assert.ok(!idsFor('We walked past the old house.').includes('past-passed-verb'));
+  assert.ok(!idsFor('The past year has been hard.').includes('past-passed-verb'));
+});
+
+test('"Him and I" as a subject becomes "He and I"', () => {
+  assert.equal(findAt('Him and I are close.', 'Him and I').replacements[0], 'He and I');
+  assert.equal(findAt('Her and I went home.', 'Her and I').replacements[0], 'She and I');
+});
+
+test('"between you and I" is me, but "both of them and I agree" is left alone', () => {
+  assert.equal(findAt('Between you and I, it is risky.', 'I').replacements[0], 'me');
+  assert.ok(!idsFor('Both of them and I agree.').includes('between-you-and-i'));
+  assert.ok(!idsFor('You and I went to the store.').includes('between-you-and-i'));
+});
+
+test('i.e. and e.g. do not get a capital demanded at a sentence start', () => {
+  assert.ok(!idsFor('i.e. the results were mixed, e.g. sales fell.').includes('sentence-capital'));
+});

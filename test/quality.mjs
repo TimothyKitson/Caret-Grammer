@@ -181,6 +181,18 @@ She held her hair back with a bobby pin.
 The sky is grey today.
 We have a FREE app that you can use.
 He was an FBI agent for ten years.
+He needs to leave now. She walks to school every day. It works perfectly.
+He can run fast. She will play later. Let it go already. I watched him run.
+Does he need a ride? I suggest he keep quiet. We let it slide this time.
+In the past, things were simpler. We walked past the old house.
+The past year has been hard. Time passes quickly these days.
+I need less sugar in my coffee. We have less time than we thought.
+May I borrow your pen? He borrowed money from the bank.
+Between you and me, it is risky. Both of them and I agree.
+He reads every night. She puts the kids to bed. It cost too much.
+The principal spoke to the whole school. That principle guides us.
+Fewer than ten people showed up. The effect was immediate.
+i.e. the results were mixed, e.g. sales fell.
 `.trim().split('\n').map((s) => s.trim()).filter(Boolean);
 
 // Real mistakes. Each should be caught, and the right fix offered.
@@ -224,6 +236,14 @@ const MISTAKES = [
   ['Like john would be John.', 'john', 'John'],
   ['We met jason at the park.', 'jason', 'Jason'],
   ['I talked to sam yesterday.', 'sam', 'Sam'],
+  ['She has less friends than before.', 'less', 'fewer'],
+  ['Can you borrow me a pen?', 'borrow', 'lend'],
+  ['She past the exam easily.', 'past', 'passed'],
+  ['Him and I are close.', 'Him and I', 'He and I'],
+  ['Between you and I, it is risky.', 'I', 'me'],
+  ['He need to leave now.', 'need', 'needs'],
+  ['She walk to school every day.', 'walk', 'walks'],
+  ['It work perfectly.', 'work', 'works'],
 ];
 
 // ------------------------------------------------------------------- scoring
