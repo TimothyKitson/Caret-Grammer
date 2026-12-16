@@ -10,8 +10,8 @@
 //
 // This file is only the logic, written against any object shaped like
 // `LanguageModel`, so it can be unit-tested with a fake and run wherever the
-// real one lives (see src/offscreen/ for where the extension runs it). It
-// does no network and holds no key.
+// real one lives: the extension runs it in the service worker via
+// globalThis.LanguageModel. It does no network and holds no key.
 //
 // Output is constrained to a JSON schema (responseConstraint). That also means
 // Edge does not add its invisible "AI-generated" watermark, which would
@@ -54,7 +54,7 @@ const bases = new Map();
 const MAX_BASES = 6;
 let chain = Promise.resolve();   // one prompt in flight at a time
 
-async function baseSession(model, system, signal) {
+async function baseSession(model, system) {
   const existing = bases.get(system);
   if (existing) {
     // Move it to the most-recent end of the map.
@@ -62,9 +62,11 @@ async function baseSession(model, system, signal) {
     bases.set(system, existing);
     return existing;
   }
+  // No per-call signal here: this session is cached and shared across checks,
+  // so it must not be tied to one check's timeout (which would abort and
+  // destroy it when that check's 45s are up).
   const session = await model.create({
     initialPrompts: [{ role: 'system', content: system }],
-    signal,
   });
   bases.set(system, session);
   while (bases.size > MAX_BASES) {
@@ -108,7 +110,7 @@ export async function runEdge(text, {
     if (status !== 'available') {
       throw Object.assign(new Error(`On-device model is ${status}.`), { code: 'not-ready' });
     }
-    const base = await baseSession(model, system, signal);
+    const base = await baseSession(model, system);
     // Clone so this check starts from the system prompt alone, with none of
     // the previous check's conversation. Fall back to a throwaway session if
     // the build has no clone().

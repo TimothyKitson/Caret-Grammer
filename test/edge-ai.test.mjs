@@ -32,6 +32,7 @@ function fakeLM({ status = 'available', answer = ANSWER, noClone = false } = {})
     async availability() { return status; },
     async create(opts = {}) {
       calls.create += 1;
+      calls.createOpts = (calls.createOpts || []); calls.createOpts.push(opts);
       if (opts.monitor) {
         const listeners = [];
         opts.monitor({ addEventListener: (name, fn) => { if (name === 'downloadprogress') listeners.push(fn); } });
@@ -132,6 +133,23 @@ test('checks run one at a time, in order', async () => {
   assert.ok(order.indexOf('end:' + userPrompt(userText('a'))) < order.indexOf('start:' + userPrompt(userText('b'))), order.join(' | '));
 });
 function userText(s) { return s; }
+
+test('the cached base session is created WITHOUT a per-call signal (so a timeout cannot destroy it)', async () => {
+  resetEdge();
+  const lm = fakeLM();
+  const ac = new globalThis.AbortController();
+  await runEdge('one', { system: 'S', lm, signal: ac.signal });
+  // The base session's create() must not carry the call's abort signal.
+  assert.equal(lm.calls.create, 1);
+  assert.equal('signal' in (lm.calls.createOpts[0] || {}), false, 'base create() got no signal');
+  // The per-call signal still reaches the prompt.
+  assert.equal(lm.calls.prompts[0].opts.signal, ac.signal);
+  // After that first signal aborts, a later check still reuses the live base.
+  ac.abort();
+  await runEdge('two', { system: 'S', lm });
+  assert.equal(lm.calls.create, 1, 'base reused, not recreated');
+});
+
 
 test('prepareEdge: ready now reports complete; unavailable throws; downloadable downloads with progress', async () => {
   assert.equal(await prepareEdge({ lm: fakeLM({ status: 'available' }) }), 'available');

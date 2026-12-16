@@ -260,11 +260,8 @@ function quickCheck(sentence) {
  * could not; use the server". No cap is spent: on-device is free.
  */
 async function runQuickOnDevice(text, settings) {
-  const since = Date.now() - QUICK_MIN_GAP_MS;
-  const last = quickRecent[quickRecent.length - 1] || 0;
-  if (last > since) await new Promise((r) => setTimeout(r, last - since));
-  quickRecent = quickRecent.filter((t) => Date.now() - t < 60000);
-  quickRecent.push(Date.now());
+  // No server limiter here: on-device is free and edge-ai.js already runs one
+  // check at a time.
   try {
     const result = await checkQuick(text, { provider: 'edge', leaveAlone: leaveAloneList(settings) });
     if (quickCache.size >= QUICK_CACHE_MAX) quickCache.delete(quickCache.keys().next().value);
@@ -496,8 +493,8 @@ async function aiIssuesFor(text, settings) {
   // and nothing spent. Only a "the device cannot do it" result falls back to
   // the server; a real on-device answer (even an empty one) is the result.
   if (await useEdge(settings)) {
-    aiLastCall = now;
-    aiRecent.push(now);
+    // The on-device path is free and serialized inside edge-ai.js, so it does
+    // not touch the server's per-minute limiter.
     try {
       const result = await checkWithAi(text, {
         provider: 'edge',
