@@ -187,7 +187,9 @@
       // by itself after a pause only turns the badge.
       if (manual) aiStatus('Checking with AI…', { busy: true });
     }
-    if (settings.showBadge) drawBadge(aiRunning ? 'ai' : 'busy');
+    // Local checks are instant, so no flickery "busy" badge for them; only
+    // the AI pass, which takes a moment, changes the badge here.
+    if (settings.showBadge && aiRunning) drawBadge('ai');
     let response;
     try {
       response = await send({

@@ -1281,7 +1281,11 @@ chrome.runtime.onInstalled.addListener(async (details) => {
     for (const menu of MENUS) chrome.contextMenus.create(menu);
   });
   await getSettings();
-  if (details.reason === 'install') chrome.runtime.openOptionsPage();
+  if (details.reason === 'install') {
+    // A friendly first-run page, not the full settings screen.
+    chrome.tabs.create({ url: chrome.runtime.getURL('src/welcome/welcome.html') })
+      .catch(() => chrome.runtime.openOptionsPage());
+  }
   getDictionary().catch(() => {});
 });
 

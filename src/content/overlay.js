@@ -153,18 +153,31 @@
     button.ai-check svg { width: 14px; height: 14px; flex: 0 0 auto; fill: currentColor; }
     button.ai-check .keys { margin-left: auto; font-weight: 500; font-size: 11px; opacity: .85; }
 
+    /* Small and calm. It sits on the field's bottom-right corner, half outside,
+       so it stops covering the text. It only speaks up when it has something to
+       say: a count when there are mistakes; a faint dot when all is clear. */
     .badge {
       position: absolute; z-index: 1; pointer-events: auto; cursor: pointer;
-      min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px;
-      background: #ffffff; color: #444; border: 1px solid rgba(0,0,0,0.12);
-      box-shadow: 0 2px 8px rgba(0,0,0,0.14);
-      font-size: 11px; font-weight: 700; line-height: 18px; text-align: center;
+      box-sizing: border-box;
+      min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px;
+      background: #ffffff; color: #555; border: 1px solid rgba(0,0,0,0.10);
+      box-shadow: 0 1px 4px rgba(0,0,0,0.12);
+      font-size: 10.5px; font-weight: 700; line-height: 1; text-align: center;
       display: flex; align-items: center; justify-content: center; gap: 3px;
+      opacity: 0.9; transition: opacity .18s ease, transform .18s ease, box-shadow .18s ease;
     }
-    .badge.has { color: #b42318; border-color: rgba(229,72,77,0.45); }
-    .badge.ai { color: #5b4bff; border-color: rgba(91,75,255,0.5); }
+    .badge:hover { opacity: 1; transform: scale(1.12); box-shadow: 0 2px 8px rgba(0,0,0,0.2); }
+    .badge.has { color: #b42318; border-color: rgba(229,72,77,0.4); font-weight: 800; }
+    /* All clear: a tiny, faint dot that recedes into the corner. */
+    .badge.clean {
+      min-width: 9px; width: 9px; height: 9px; padding: 0; font-size: 0;
+      background: #0f9b8e; border-color: transparent; box-shadow: none;
+      opacity: 0.4;
+    }
+    .badge.clean:hover { opacity: 0.85; transform: scale(1.25); }
+    .badge.ai { color: #5b4bff; border-color: rgba(91,75,255,0.45); }
     .badge.ai::before {
-      content: ""; width: 9px; height: 9px; border-radius: 50%;
+      content: ""; width: 8px; height: 8px; border-radius: 50%;
       border: 2px solid rgba(91,75,255,0.25); border-top-color: #5b4bff;
       animation: gc-spin .8s linear infinite;
     }
@@ -191,10 +204,8 @@
     @media (prefers-reduced-motion: reduce) {
       .badge.ai::before, .status .spin { animation-duration: 2.4s; }
     }
-    .badge.clean { color: #0f9b8e; }
-    .badge.busy { color: #6b6b6b; }
-    .badge:hover { box-shadow: 0 3px 12px rgba(0,0,0,0.22); }
-    [hidden] { display: none !important; }
+        .badge.busy { color: #8a8a8a; }
+        [hidden] { display: none !important; }
 
     @media (prefers-color-scheme: dark) {
       .card, .panel, .badge, .status {
@@ -202,6 +213,7 @@
         box-shadow: 0 10px 30px rgba(0,0,0,0.5);
       }
       .badge.ai { color: #a79fff; }
+      .badge.clean { background: #2bb3a3; }
       .msg { color: #dcdcdc; }
       .src, button.link, .panel h4, .empty-state, .hint { color: #a8a8a8; }
       .chip.sentence { background: #c2620a; }
@@ -464,17 +476,22 @@
         badge.__onClick = handlers.onClick;
         badge.hidden = false;
         badge.className = `badge ${state}`;
-        badge.textContent = state === 'busy' ? '…' : state === 'ai' ? 'AI' : (count > 0 ? String(count) : '✓');
+        // Clean is just a dot - no tick, no number.
+        badge.textContent = state === 'busy' ? '…'
+          : state === 'ai' ? 'AI'
+            : (count > 0 ? String(count) : '');
         badge.title = state === 'busy'
           ? 'Checking…'
           : state === 'ai'
             ? 'Checking with AI…'
-            : (count > 0 ? `${count} suggestion${count === 1 ? '' : 's'} - click to list them` : 'No suggestions');
-        const size = 20;
-        const left = Math.min(rect.right - size - 6, window.innerWidth - size - 8);
-        const top = Math.min(rect.bottom - size - 6, window.innerHeight - size - 8);
-        badge.style.left = `${Math.round(Math.max(4, left))}px`;
-        badge.style.top = `${Math.round(Math.max(4, top))}px`;
+            : (count > 0 ? `${count} suggestion${count === 1 ? '' : 's'} - click to list them` : 'No mistakes found');
+        // Sit on the bottom-right corner, straddling the edge, so it covers the
+        // corner rather than the words inside the field.
+        const size = state === 'clean' ? 9 : 16;
+        const left = Math.min(rect.right - Math.round(size * 0.5), window.innerWidth - size - 3);
+        const top = Math.min(rect.bottom - Math.round(size * 0.5), window.innerHeight - size - 3);
+        badge.style.left = `${Math.round(Math.max(3, left))}px`;
+        badge.style.top = `${Math.round(Math.max(3, top))}px`;
       },
 
       hideBadge() {

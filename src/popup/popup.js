@@ -174,11 +174,16 @@ function meterRow(row, { kind, label, chip = '', sub = '', count = '', left = nu
 }
 
 /** Which AI the button will use and how many checks are left, when known. */
-function paintAiMeta(answer, canAi) {
+function paintAiMeta(answer, canAi, onDevice) {
   const row = $('ai-meta');
   row.hidden = true;
   if (!canAi) return;
   const ai = (answer && answer.ai) || {};
+  // On the computer's own model: free, private, no cap - no key needed.
+  if (onDevice) {
+    meterRow(row, { kind: 'ai', label: 'AI checks', chip: 'on your computer', sub: 'free · private · no limit' });
+    return;
+  }
   if (!ai.hasKey) {
     meterRow(row, { kind: 'ai', label: 'AI checks', sub: 'No key yet — add one in Settings.', warn: true });
     return;
@@ -208,10 +213,14 @@ function paintAiMeta(answer, canAi) {
  * full check is on or not - so it is shown whenever it is switched on and
  * Caret is working on this page.
  */
-function paintQuickMeta(answer, canQuick) {
+function paintQuickMeta(answer, canQuick, onDevice) {
   const row = $('quick-meta');
   row.hidden = true;
   if (!canQuick) return;
+  if (onDevice) {
+    meterRow(row, { kind: 'quick', label: 'Quick check', chip: 'on your computer', sub: 'free · private · no limit' });
+    return;
+  }
   if (answer.quick && answer.quick.available === false) {
     meterRow(row, { kind: 'quick', label: 'Quick check', chip: 'on', sub: 'but this copy has no Caret key', warn: true });
     return;
@@ -237,6 +246,8 @@ async function load() {
   const answer = await ask({ type: 'get-settings' });
   settings = answer.settings;
   const state = await ask({ type: 'get-state', href: (tab && tab.url) || '' });
+  const edge = await ask({ type: 'edge-state' });
+  const onDevice = !!(edge && edge.status === 'available' && edge.enabled);
 
   $('enabled').checked = !!settings.enabled;
   $('site').textContent = host || 'this page';
@@ -289,8 +300,8 @@ async function load() {
     settings.lastAiError ? `AI: ${settings.lastAiError}` : '',
     canQuick && settings.lastQuickError ? `Quick check: ${settings.lastQuickError}` : '',
   ], found);
-  paintAiMeta(answer, canAi);
-  paintQuickMeta(answer, canQuick);
+  paintAiMeta(answer, canAi, onDevice);
+  paintQuickMeta(answer, canQuick, onDevice);
   $('usage').hidden = $('ai-meta').hidden && $('quick-meta').hidden;
 
   // The count, as a figure, underlined the way this person has Caret underline.

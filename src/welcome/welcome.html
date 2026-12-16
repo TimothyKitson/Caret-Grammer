@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Welcome to Caret</title>
+<link rel="stylesheet" href="welcome.css">
+</head>
+<body>
+  <main class="wrap">
+    <header class="hero">
+      <img class="logo" src="../../icons/icon128.png" alt="" width="64" height="64">
+      <h1>Welcome to Caret</h1>
+      <p class="tag">The free grammar checker that works in every text box in Edge.</p>
+    </header>
+
+    <ul class="cards">
+      <li class="card">
+        <span class="ic" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h11M4 12h7"/><path d="M4 17q1.4-2.4 2.8 0t2.8 0 2.8 0"/></svg>
+        </span>
+        <div><b>It underlines as you type</b><p>Spelling and grammar mistakes get a coloured underline, anywhere you can type — email, forms, docs, search boxes.</p></div>
+      </li>
+      <li class="card">
+        <span class="ic" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l4 4L19 6"/></svg>
+        </span>
+        <div><b>Hover to fix it</b><p>A little card shows the fix. Nothing changes until you click it — Caret never rewrites what you wrote.</p></div>
+      </li>
+      <li class="card">
+        <span class="ic" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4-3 7-7 8-4-1-7-4-7-8V6z"/></svg>
+        </span>
+        <div><b>Free and private</b><p>No account, no sign-up. The built-in checks run on your computer and send nothing anywhere.</p></div>
+      </li>
+    </ul>
+
+    <section class="ondevice" id="ondevice" hidden>
+      <div class="od-text">
+        <b id="od-title">Your computer can run the AI — for free</b>
+        <p id="od-note">Edge can check your writing with AI right on this device: free, private, and with no daily limit. Download it once to switch it on.</p>
+        <div class="od-bar" id="od-bar" hidden><i id="od-fill"></i></div>
+      </div>
+      <button type="button" id="od-get" class="btn primary">Download the AI</button>
+    </section>
+
+    <div class="actions">
+      <button type="button" id="start" class="btn primary lg">Start writing</button>
+      <button type="button" id="settings" class="btn ghost lg">Open settings</button>
+    </div>
+    <p class="hint">Tip: click into any text box and start typing. Caret is already on.</p>
+  </main>
+  <script src="welcome.js" type="module"></script>
+</body>
+</html>
